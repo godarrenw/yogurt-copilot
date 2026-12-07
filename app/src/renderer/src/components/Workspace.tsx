@@ -17,6 +17,7 @@ import { FoldersNav } from './FoldersNav'
 import { Announcements } from './Announcements'
 import { FinishSetup } from './FinishSetup'
 import { NotesSetup } from './NotesSetup'
+import { CopilotPanel } from './CopilotPanel'
 import { CornerMenu } from './CornerMenu'
 
 export function Workspace({ route, meeting, folders, go, back, forward, search, shortcuts, dismissDialogs, collapsed, sidebarMotion, toggleSidebar, settingsSidebar, children }: {
@@ -45,6 +46,7 @@ export function Workspace({ route, meeting, folders, go, back, forward, search, 
   const note = route.startsWith('/note/')
   // a saved chat (/chat/<id>) is still under Chat
   const section = route.startsWith('/settings/') ? '/settings' : route.startsWith('/chat/') ? '/chat' : route
+  const copilotMeeting = note ? route.slice('/note/'.length) : recording?.kind === 'recording' ? recording.meetingId : null
   const returnToRecording = recording?.kind === 'recording' && route !== `/note/${recording.meetingId}`
   useEffect(() => {
     const dialogs = () => askOverDialogs([...document.querySelectorAll<HTMLElement>('[aria-modal="true"], [role="alertdialog"]')].map(d => d.dataset.testid))
@@ -134,6 +136,7 @@ export function Workspace({ route, meeting, folders, go, back, forward, search, 
           </span>
           <span data-testid="workspace-heading" aria-current="page" title={label}>{label}</span>
         </div>
+      <CopilotPanel key={copilotMeeting} meetingId={copilotMeeting} />
       <NotesSetup go={go} />
       {returnToRecording && <RecordingReturn view={recording} go={go} />}
       <div id="workspace-actions" className="workspace-toolbar-actions" />

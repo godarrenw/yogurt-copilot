@@ -14,7 +14,8 @@ import { whisperLanguage, type Spoken } from '../../shared/spoken'
 import { basename, dirname, join } from 'node:path'
 import { createWhisperServer, parakeetServerPath, recoverer, vadModelPath, whisperServerPath, type WhisperServer } from './server'
 import { clipStart, hearsClip } from './speedCheck'
-import { createTranscriber, type Line, type Target, type Transcribe } from './transcribe'
+import type { ProviderConfig } from '../openaiProvider'
+import { createTranscriber, withGeminiTranscription, type Line, type Target, type Transcribe } from './transcribe'
 import { engineFor, parakeetCovers } from './parakeet'
 import { meetingWords, respell, whisperPrompt } from '../vocab'
 import type { TranscriptPartial } from '../../shared/types'
@@ -198,6 +199,7 @@ function armServerIdle() {
 const NO_MODEL_NOTE_DELAY_MS = 400
 
 export function hookTranscription(p: {
+  provider?: ProviderConfig
   store: Pick<Store, 'addSegments' | 'updateMeeting'> & Partial<Pick<Store, 'segments' | 'hideSegments' | 'meeting' | 'deleteSegments'>>
   /** the speech model, once setup has it */
   modelPath: () => string | undefined
@@ -311,14 +313,14 @@ export function hookTranscription(p: {
           : told ? (parakeetCovers(told) ? `Parakeet (${basename(pk.model)}) reads both tracks, the language is given as ${told}; whisper (${basename(model)}) stands by` : `whisper (${basename(model)}) reads both tracks: Parakeet does not know ${told}`)
           : `Multi-language: whisper (${basename(pk.lid)}) hears each track's language first, then Parakeet (${basename(pk.model)}) reads the languages it covers and whisper (${basename(model)}) the rest`}`)
         // the models take a few seconds to load: start now, so the first chunk does not wait for them (not for a meeting read after it ends)
-        if (!pk) { if (later || !p.afterMeeting?.()) url(srv).catch((e) => console.error('whisper-server did not start', e)) }
-        else {
+        if (!pk) { if (!p.provider && (later || !p.afterMeeting?.())) url(srv).catch((e) => console.error('whisper-server did not start', e)) }
+        else if (!p.provider) {
           if (!told || parakeetCovers(told)) url(pkSrv!).catch((e) => console.error('parakeet-server did not start', e))
           // the whisper that hears languages (Multi-language only); the bigger one starts when a track needs it
           if (!told) url(lidSrv ?? srv).catch((e) => console.error('whisper-server did not start', e))
         }
         const pauseLive = (why: string) => {
-          if (s.pipeline?.paused()) return
+          if (p.provider || s.pipeline?.paused()) return
           console.warn(`ASR ${why}: live transcription pauses, and the saved recording finishes the transcript after the meeting`)
           s.pipeline?.pause()
           warnOnce('live-paused')
@@ -390,10 +392,13 @@ export function hookTranscription(p: {
           onTimed: (n, ms, used) => { srv.timed(n, ms, used); tooSlow() },
           onLanguage: (_t, lang, chars, locked) => hear(lang, chars, locked), prompt: promptOf,
           language: () => options?.language ?? whisperLanguage(spokenNow()), signal: options?.signal })
-      } else {
+      } else if (!p.provider) {
         console.warn('no speech model yet: this meeting is recorded but not transcribed')
         setTimeout(() => warnOnce('no-speech-model'), NO_MODEL_NOTE_DELAY_MS)
       }
+      if (p.provider) transcribe = withGeminiTranscription(p.provider, transcribe, {
+        roomMode: () => !p.store.meeting?.(id)?.app, prompt: promptOf, signal: options?.signal,
+      })
     }
     if (transcribe && !later) {
       const read = transcribe
@@ -445,7 +450,7 @@ export function hookTranscription(p: {
     if (s.speech) s.pipeline?.setQuickReads(false)
     // the speed check found no speech model that keeps up live here: the meeting is recorded, and the saved recording
     // gives the transcript once it ends (never a refusal to record). Not with Parakeet, which only reads live where it keeps up.
-    if (!later && s.pipeline && p.afterMeeting?.() && !p.parakeet?.()) {
+    if (!p.provider && !later && s.pipeline && p.afterMeeting?.() && !p.parakeet?.()) {
       console.info('ASR this computer transcribes meetings after they end: live transcription is off')
       s.pipeline.pause()
       setTimeout(() => warnOnce('live-paused'), NO_MODEL_NOTE_DELAY_MS)
@@ -456,7 +461,7 @@ export function hookTranscription(p: {
 
   const offStart = (p.onStart ?? onMeetingStart)((m) => { if (m.transcriptionDeferred) void releaseIdleSpeech(); else open(m.id) })
   recorded = async (id, tracks, stopped, options) => {
-    if (options?.signal?.aborted || stopped?.() || sessions.has(id) || !p.modelPath()) return false
+    if (options?.signal?.aborted || stopped?.() || sessions.has(id) || (!p.provider && !p.modelPath())) return false
     const s = open(id, true, options)
     if (!s.pipeline) { sessions.delete(id); return false }
     const pipe = s.pipeline

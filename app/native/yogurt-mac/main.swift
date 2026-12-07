@@ -237,7 +237,8 @@ func browserTitle(_ id: String) -> String? {
  * an assistive app asks, so they are asked the way screen readers do (AXManualAccessibility): see askTree.
  */
 let axKeys = [kAXRoleAttribute, kAXSubroleAttribute, kAXDescriptionAttribute, kAXTitleAttribute, kAXValueAttribute, kAXIdentifierAttribute, "AXDOMClassList", kAXChildrenAttribute, kAXSizeAttribute, "AXDOMIdentifier"] as [String]
-let chromium: Set<String> = ["com.google.Chrome", "company.thebrowser.Browser", "com.ardia.browser", "company.thebrowser.dia", "com.brave.Browser", "com.microsoft.edgemac", "com.microsoft.teams", "com.microsoft.teams2"]
+let feishu: Set<String> = ["com.electron.lark", "com.bytedance.feishu"]
+let chromium: Set<String> = feishu.union(["com.google.Chrome", "company.thebrowser.Browser", "com.ardia.browser", "company.thebrowser.dia", "com.brave.Browser", "com.microsoft.edgemac", "com.microsoft.teams", "com.microsoft.teams2"])
 var askedTree = Set<pid_t>()
 
 /// Asks a Chromium or Electron app to build its page's accessibility tree, once per process. A browser is asked only
@@ -245,7 +246,7 @@ var askedTree = Set<pid_t>()
 /// Mute button, and Teams shows those only once asked, so asking afterwards never finds a call (#111).
 func askTree(_ app: AXUIElement, _ r: NSRunningApplication, force: Bool = false) {
   guard let id = r.bundleIdentifier, chromium.contains(id), !askedTree.contains(r.processIdentifier) else { return }
-  guard force || id.hasPrefix("com.microsoft.teams") else { return }
+  guard force || id.hasPrefix("com.microsoft.teams") || feishu.contains(id) else { return }
   let manual = AXUIElementSetAttributeValue(app, "AXManualAccessibility" as CFString, kCFBooleanTrue)
   // AXManualAccessibility is Electron's. Chrome, and the new Teams (Chromium in a web view, not Electron), can ignore it
   // and show only their own frame, never the page: a Meet call read 0 names that way, and a Teams call never had a Leave
@@ -324,15 +325,16 @@ func axCopy(_ e: AXUIElement, depth: Int, maxDepth: Int, budget: inout Int, zoom
 
 /** the windows of a call app that hold the call */
 let callControls: Set<String> = ["leave", "leave call", "hang up", "end call", "mute mic", "unmute mic", "close participants pane"]
+let meetingControls: Set<String> = ["离开会议", "结束会议", "挂断", "leave meeting", "end meeting", "leave call", "hang up", "end call"]
 
 /// Whether one element is a control only a call has: by its label ("Leave", "Leave (⌘⇧H)") or, in Teams, its page id
-func isCallControl(_ e: AXUIElement) -> Bool {
+func isCallControl(_ e: AXUIElement, labels: Set<String>) -> Bool {
   if axText(axAttr(e, "AXDOMIdentifier")) == "hangup-button" { return true }
   for key in [kAXDescriptionAttribute, kAXTitleAttribute] as [String] {
     // a label can carry its shortcut: "Leave (⌘⇧H)"
     if let s = axText(axAttr(e, key)) {
-      let plain = s.replacingOccurrences(of: #"\s*\([^)]*\)\s*$"#, with: "", options: .regularExpression).trimmingCharacters(in: .whitespaces).lowercased()
-      if callControls.contains(plain) { return true }
+      let plain = s.replacingOccurrences(of: #"\s*[(（][^)）]*[)）]\s*$"#, with: "", options: .regularExpression).trimmingCharacters(in: .whitespaces).lowercased()
+      if labels.contains(plain) { return true }
     }
   }
   return false
@@ -353,20 +355,22 @@ func searchButtons(_ e: AXUIElement) -> (AXError, [AXUIElement]) {
 /// thousands of elements in, past any walk that stays cheap (#111). Chromium can search its own page for buttons in one
 /// call, so that comes first; a walk of at most `budget` elements is the fallback. The window itself can refuse the
 /// search while the page in it (its AXWebArea) answers, so the walk searches the first pages it meets (#138).
-func hasCallControl(_ w: AXUIElement, budget: Int = 1500) -> Bool {
+func hasCallControl(_ w: AXUIElement, labels: Set<String> = callControls, budget: Int = 1500, deadline: Date = .distantFuture) -> Bool {
+  guard Date() < deadline else { return false }
+  func matches(_ e: AXUIElement) -> Bool { Date() < deadline && isCallControl(e, labels: labels) }
   var note: String
   let (err, buttons) = searchButtons(w)
   if err == .success {
-    if buttons.contains(where: isCallControl) { return true }
+    if buttons.contains(where: matches) { return true }
     note = "search saw buttons, none a call control"
   } else {
     note = "search unavailable (\(err.rawValue))"
   }
   var left = budget, queue = [w], pages = 0
-  while !queue.isEmpty && left > 0 {
+  while !queue.isEmpty && left > 0 && Date() < deadline {
     let e = queue.removeFirst(); left -= 1
     let role = axText(axAttr(e, kAXRoleAttribute)) ?? ""
-    if (role == "AXButton" || role == "AXMenuItem" || role == "AXCheckBox") && isCallControl(e) { return true }
+    if (role == "AXButton" || role == "AXMenuItem" || role == "AXCheckBox") && matches(e) { return true }
     // Chromium hides the rest of a page from accessibility while a modal popup is open in it (aria-modal): a Teams call
     // with a popup open shows only the popup, never its Leave button (#138)
     if role == "AXWebArea", let kids = axAttr(e, kAXChildrenAttribute) as? [AXUIElement], kids.count == 1 {
@@ -379,7 +383,7 @@ func hasCallControl(_ w: AXUIElement, budget: Int = 1500) -> Bool {
     if role == "AXWebArea" && err != .success && pages < 2 {
       pages += 1
       let (pageErr, pageButtons) = searchButtons(e)
-      if pageButtons.contains(where: isCallControl) { return true }
+      if pageButtons.contains(where: matches) { return true }
       note += pageErr == .success ? "; page search saw buttons, none a call control" : "; page search unavailable (\(pageErr.rawValue))"
     }
     queue.append(contentsOf: (axAttr(e, kAXChildrenAttribute) as? [AXUIElement]) ?? [])
@@ -411,6 +415,10 @@ func callWindows(_ app: AXUIElement, _ id: String) -> (wins: [AXUIElement], tab:
   if id.hasPrefix("com.microsoft.teams") {
     for w in all.prefix(8) { AXUIElementSetAttributeValue(w, "AXManualAccessibility" as CFString, kCFBooleanTrue) }
     return (all.filter { hasCallControl($0) }, nil)
+  }
+  // Their home and chat windows can share the meeting's title. Require an in-call control.
+  if feishu.contains(id) || id == "com.tencent.meeting" {
+    return (all.filter { hasCallControl($0, labels: meetingControls, deadline: readDeadline) }, nil)
   }
   // Webex's meeting surfaces have stable accessibility identifiers; exclude its home window so it cannot hide another
   // call app when a recording was started by hand.
@@ -664,7 +672,7 @@ case "calendar-auth":
   out(["status": status()])
 case "calendars":
   needAccess()
-  out(store.calendars(for: .event).map { c in
+  out(store.calendars(for: .event).map { c -> [String: String] in
     var row = ["id": c.calendarIdentifier, "name": c.title, "source": c.source.title]
     if let color = NSColor(cgColor: c.cgColor)?.usingColorSpace(.sRGB) {
       row["color"] = String(format: "#%02X%02X%02X", Int((color.redComponent * 255).rounded()), Int((color.greenComponent * 255).rounded()), Int((color.blueComponent * 255).rounded()))

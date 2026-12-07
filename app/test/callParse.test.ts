@@ -5,6 +5,14 @@ import { nameFor } from '../src/main/callNames/attribute'
 const node = (r: string, o: Partial<AxNode> = {}, ...k: AxNode[]): AxNode => ({ r, ...o, ...(k.length ? { k } : {}) })
 const win = (tree: AxNode, title?: string): AxWindow => ({ title, tree })
 
+it.each(['feishu', 'tencent'] as const)('%s uses explicitly marked speakers and tolerates missing AX attributes', kind => {
+  const window = win(node('AXWindow', {},
+    node('AXGroup', { d: '正在发言：王芳' }), node('AXRow', { t: 'Alex (You), speaking' }),
+    node('AXStaticText', { v: 'Active speaker: Chat message' })))
+  expect(readCall(kind, [window])).toEqual({ speaking: ['王芳', 'Alex'], participants: ['王芳', 'Alex'], me: 'Alex' })
+  expect(readCall(kind, [win(node('AXWindow', {}, node('AXRow')), '王芳')])).toEqual({ speaking: [], participants: [], me: null })
+})
+
 // ---- Zoom: shapes from Zoom 7.1's meeting window, as other projects measured it, with made-up names ----
 const zoomTileNode = (d: string) => node('AXTabGroup', { d, w: 320, h: 180 })
 const zoomRow = (text: string) => node('AXRow', {}, node('AXCell', {}, node('AXStaticText', { v: text }), node('AXImage', { d: 'Computer audio unmuted' })))

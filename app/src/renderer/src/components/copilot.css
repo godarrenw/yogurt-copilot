@@ -1,0 +1,29 @@
+.copilot-launch { flex:none; display:inline-flex; align-items:center; gap:5px; margin-inline:8px; padding:4px 9px; border:1px solid var(--line); border-radius:7px; color:var(--ink); font-size:12px; }
+.copilot-launch:hover,.copilot-button:hover { background:var(--row-hover); }
+.copilot-launch span { min-width:16px; background:var(--accent-soft); color:var(--written); border-radius:8px; }
+.app-modal[data-testid=copilot-panel] { inset:12px 12px 12px auto; translate:0; width:min(405px,calc(100vw - 24px)); max-height:none; display:flex; flex-direction:column; overflow:hidden; }
+.copilot-body { padding:0 20px 20px; overflow:auto; font-size:13px; line-height:1.55; }
+.copilot-body section,.copilot-settings { border-top:1px solid var(--line); padding:14px 0; }
+.copilot-body h3,.copilot-settings>summary { font-weight:600; font-size:13px; }
+.copilot-body h3 { margin:0 0 8px; }
+.copilot-heading { display:flex; align-items:baseline; gap:12px; justify-content:space-between; }
+.copilot-button { margin-top:4px; padding:5px 12px; border:1px solid var(--line); border-radius:7px; background:var(--control); }
+.copilot-button:disabled { opacity:.55; }
+.copilot-button.primary { background:var(--ink); color:var(--bg); }
+.copilot-link { color:var(--written); font-weight:500; white-space:nowrap; }
+.copilot-link:hover { text-decoration:underline; }
+.copilot-status,.copilot-hint { color:var(--muted); font-size:12px; }
+.copilot-status { margin-inline-start:8px; }
+.copilot-notes,.copilot-card,.copilot-answer { margin-top:8px; padding:10px 12px; border-radius:8px; background:var(--control); }
+.copilot-card p,.copilot-answer,.copilot-notes p { white-space:pre-wrap; overflow-wrap:anywhere; }
+.copilot-body summary { cursor:pointer; }
+.copilot-body textarea,.copilot-settings :is(input:not([type=checkbox]),select) { width:100%; min-width:0; padding:6px 8px; border:1px solid var(--line); border-radius:6px; background:var(--bg); color:var(--ink); font:inherit; }
+.copilot-body textarea { resize:vertical; display:block; }
+.copilot-settings fieldset { display:grid; grid-template-columns:minmax(0,1fr); gap:9px; }
+.copilot-settings form { margin-top:12px; }
+.copilot-settings label { display:grid; gap:3px; font-size:12px; }
+.copilot-settings .copilot-check { display:flex; gap:7px; align-items:center; margin-top:5px; font-size:13px; }
+.copilot-settings h3 { margin:5px 0 0; }
+.copilot-settings button { justify-self:start; }
+.copilot-model-row { display:grid; grid-template-columns:minmax(0,2fr) minmax(0,1fr); gap:8px; }
+.copilot-settings p:not(:empty) { margin-top:8px; }

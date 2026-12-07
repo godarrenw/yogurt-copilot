@@ -17,7 +17,7 @@ export const libraryHead = [
   '',
   'How to answer:',
   '- Answer in the language the question is written in.',
-  '- Use only what is in these parts of their meetings. Never make anything up.',
+  '- Use only the meeting material and any knowledge-base excerpts included below. Never make anything up.',
   '- Talk about them the way a colleague would: "your notes", or a meeting by its name. Never "the provided" anything.',
   '- Asked how something went or what someone thought, give your judgement from what was said: the tone, the outcome, what was agreed, any concerns, the next steps. Cite what it rests on.',
   '- Only when nothing in them is about the question, say so in one sentence that names what you looked for, with no numbers, like "I couldn\'t find anything about the venue booking in your meetings."',
@@ -59,14 +59,14 @@ const uncited = (answer: string) => answer.replace(CITE, '').replace(/ +([.,;:!?
 
 export type History = Array<{ question: string; answer: string }>
 
-export function libraryPrompt(i: { items: Item[]; question: string; history: History; now: number; spelling: string }): string {
+export function libraryPrompt(i: { items: Item[]; question: string; history: History; now: number; spelling: string; knowledge?: string }): string {
   return [
     libraryHead + (i.items.length ? sourcesText(i.items) : 'No meetings matched this question.'),
     '</meetings>',
     '',
     `Today is ${day(i.now)}.`,
     ...(i.spelling ? [i.spelling] : []),
-    'Answer the question below from these meetings, with the numbers of the parts like [1].',
+    ...(i.knowledge ? [i.knowledge] : ['Answer the question below from these meetings, with the numbers of the parts like [1].']),
     ...(i.history.length ? ['', 'Earlier in this chat:', ...i.history.flatMap((h) => ['<asked>', h.question, '</asked>', '<answered>', uncited(h.answer), '</answered>'])] : []),
     '',
     '<question>',

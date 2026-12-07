@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { createSignals } from '../src/main/detectSignals'
-import { decide } from '../src/main/detect'
+import { decide, micPids } from '../src/main/detect'
+import { kindFor, watchIds } from '../src/main/callNames'
 
 const chrome = { bundleId: 'com.google.Chrome', name: 'Google Chrome', pid: 1 }
 const zoom = { bundleId: 'us.zoom.xos', name: 'zoom.us', pid: 2 }
@@ -18,6 +19,27 @@ function setup(o: { mic?: unknown[]; title?: string | null; running?: string[] }
 }
 
 describe('createSignals', () => {
+  it.each([
+    ['Feishu', 'com.bytedance.feishu', 'Feishu', 'feishu'],
+    ['Lark', 'com.electron.lark', 'Lark', 'feishu'],
+    ['TencentMeeting', 'com.tencent.meeting', '腾讯会议', 'tencent'],
+    ['腾讯会议', 'com.tencent.meeting', '腾讯会议', 'tencent'],
+  ])('recognizes %s by bundle or confirmed process name without accessibility data', async (name, id, app, kind) => {
+    for (const bundleId of [id, id + '.helper', '', undefined]) {
+      const x = setup({ mic: [{ bundleId, name, pid: 7 }], running: [id] })
+      const r = await x.s.read(0)
+      expect(decide({ ...r, recording: false }, 0, new Set())).toMatchObject({ key: 'app:' + id, app })
+      expect(micPids(r.micApps, r.runningApps, app)).toEqual([7])
+      expect(watchIds(app)).toContain(id)
+      expect(kindFor(id, [], null)).toBe(kind)
+    }
+  })
+  it('requires a running owner for a bare name and respects an unrelated bundle ID', async () => {
+    for (const [bundleId, running] of [['', []], ['com.example.other', ['com.tencent.meeting']]] as const) {
+      const x = setup({ mic: [{ bundleId, name: '腾讯会议' }], running: [...running] })
+      expect(decide({ ...await x.s.read(0), recording: false }, 0, new Set())).toBeNull()
+    }
+  })
   it('asks for a browser tab title only while that browser is on the mic, and passes it on', async () => {
     const x = setup({ mic: [chrome] })
     const r = await x.s.read(0)

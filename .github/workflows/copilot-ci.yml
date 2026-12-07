@@ -1,0 +1,33 @@
+name: Copilot CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  ratchets-and-typecheck:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.33.0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Run Orca-style ratchets
+        run: node scripts/ratchets/run-all.mjs
+
+      - name: Typecheck
+        run: pnpm --filter @yogurt/app typecheck
+
+      - name: Unit tests
+        run: pnpm --filter @yogurt/app test

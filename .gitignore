@@ -53,3 +53,6 @@ ios/YogurtKit/.swiftpm/
 docs/superpowers/
 AGENTS.md
 CLAUDE.md
+
+# preflight cache
+.cache/

@@ -16,6 +16,9 @@ const MAC_APPS: CallApp[] = [
   { id: 'us.zoom.xos', name: 'Zoom' },
   { id: 'com.microsoft.teams', name: 'Teams' },
   { id: 'com.microsoft.teams2', name: 'Teams' }, // the new Teams
+  { id: 'com.electron.lark', name: 'Lark' },
+  { id: 'com.bytedance.feishu', name: 'Feishu' },
+  { id: 'com.tencent.meeting', name: '腾讯会议' },
   { id: 'com.cisco.webexmeetingsapp', name: 'Webex' },
   { id: 'Cisco-Systems.Spark', name: 'Webex' },
   { id: 'com.apple.FaceTime', name: 'FaceTime' },
@@ -41,6 +44,11 @@ const MAC_HELPERS: Record<string, string> = {
   'com.apple.WebKit.WebContent': 'com.apple.Safari',
   'com.apple.WebKit.GPU': 'com.apple.Safari',
 }
+// Core Audio can report only the program name. Confirm these exact aliases against a running bundle.
+const MAC_PROCESS_OWNERS = new Map([
+  ['Lark', 'com.electron.lark'], ['Feishu', 'com.bytedance.feishu'], ['飞书', 'com.bytedance.feishu'],
+  ['TencentMeeting', 'com.tencent.meeting'], ['Tencent Meeting', 'com.tencent.meeting'], ['腾讯会议', 'com.tencent.meeting'],
+])
 const named = (name: string, ids: string[], browser?: boolean): CallApp[] => ids.map((id) => ({ id, name, ...(browser ? { browser } : {}) }))
 /**
  * yogurt-system names an app by its program on Windows (lowercase .exe; Edge WebView2 already resolved to the app that
@@ -81,12 +89,13 @@ export function useCallApps(platform: string) {
 }
 /** Yogurt's own recorder (or Yogurt) on the mic: never a call */
 export const isOwnMicApp = (bundleId: string): boolean => OWN.includes(bundleId)
+export const micProcessOwner = (name: string) => APPS === MAC_APPS ? MAC_PROCESS_OWNERS.get(name) : undefined
 const appOf = (bundleId: string) => {
   if (OWN.includes(bundleId)) return undefined
-  const id = Object.entries(HELPERS).find(([helper]) => bundleId === helper || bundleId.startsWith(helper + '.'))?.[1] ?? bundleId
+  const id = micProcessOwner(bundleId) ?? Object.entries(HELPERS).find(([helper]) => bundleId === helper || bundleId.startsWith(helper + '.'))?.[1] ?? bundleId
   return APPS.find((a) => id === a.id || id.startsWith(a.id + '.'))
 }
-/** Candidate owner to check with NSRunningApplication, never inferred from a process name. */
+/** Candidate owner to check with NSRunningApplication. */
 export const callAppId = (bundleId: string): string | null => appOf(bundleId)?.id ?? null
 const micApp = (bundleId: string, runningApps: readonly string[] = []) => {
   const app = appOf(bundleId)
