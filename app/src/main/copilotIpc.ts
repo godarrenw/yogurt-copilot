@@ -1,18 +1,34 @@
-import { ipcMain, type BrowserWindow } from 'electron'
+import { BrowserWindow, ipcMain } from 'electron'
 import { join } from 'node:path'
-import type { CopilotConfig, CopilotMeetingState } from '../shared/copilot'
+import type { CopilotConfig, CopilotMeetingState, CopilotQuickAction } from '../shared/copilot'
 import { copilotConfigPath, loadCopilotConfig, saveCopilotConfig, validateLlm } from './copilotConfig'
 import { createFeishuDocSync } from './feishuDocSync'
+import { setFloatingContentProtection } from './float'
 import { isId } from './ipcArgs'
 import { activeMeeting, onMeetingStart, onMeetingStop } from './meeting'
-import { discoverModels } from './openaiProvider'
-import { createProactiveCopilot, providerSettings } from './proactiveCopilot'
+import { chatCompletion, discoverModels, providerSettings, searchKnowledge, testConnection, updateProviderSettings } from './openaiProvider'
+import { createProactiveCopilot } from './proactiveCopilot'
 import type { Segment, Store } from './store'
+
+const actionPrompts: Record<CopilotQuickAction, string> = {
+  catchUp: '给刚回来的人简短介绍会议进展。概括刚讨论的要点、已定事项和当前话题。',
+  helpAnswer: '找出最近一个需要我回应的问题，写出一段我可以直接说出口的回答。如果问题不清楚，给出一句澄清问题。',
+  refreshBoard: '用简洁的 Markdown 刷新会议看板，列出当前议题、已确认的决定、待解决的问题和下一步。仅在记录明确提及时标注负责人、期限。',
+}
 
 export function hookCopilot(d: { store: Store; window(): BrowserWindow | undefined; dataDir: string; configFile?: string }) {
   const file = d.configFile ?? copilotConfigPath()
   let config: CopilotConfig | undefined
   const settings = () => config ??= loadCopilotConfig(file)
+  function applySettings(next: CopilotConfig) {
+    config = next
+    if (!d.configFile) updateProviderSettings(next)
+    setFloatingContentProtection(next.contentProtection, BrowserWindow.getAllWindows())
+    return next
+  }
+  // A malformed settings file can still be reported via getConfig without blocking app startup.
+  try { applySettings(settings()) } catch { /* floating windows default to protected */ }
+  const shutdown = new AbortController()
   const documentErrors = new Map<string, string>()
   const meeting = (id: unknown) => {
     const row = isId(id) && d.store.meeting(id)
@@ -33,15 +49,36 @@ export function hookCopilot(d: { store: Store; window(): BrowserWindow | undefin
     },
     changed,
   })
-  const proactive = createProactiveCopilot({
-    config: settings, changed,
-    context(id) {
-      const { title } = meeting(id)
-      const notes = d.store.notes(id)
-      const human = docs.get(id)?.humanNotes
-      return [title, human && `飞书人工笔记\n${human.slice(-3000)}`, notes.mine.slice(-2000), notes.enhanced?.slice(-2000), transcript(id, 24).slice(-6000)].filter(Boolean).join('\n')
-    },
-  })
+  function meetingContext(id: unknown) {
+    const row = meeting(id)
+    const notes = d.store.notes(row.id)
+    const human = docs.get(row.id)?.humanNotes
+    const recent = transcript(row.id, 24).slice(-6000)
+    const material = [
+      human && `飞书人工笔记\n${human.slice(-3000)}`,
+      notes.mine && `我的笔记\n${notes.mine.slice(-2000)}`,
+      notes.enhanced && `会议纪要\n${notes.enhanced.slice(-2000)}`,
+      recent && `最近转写\n${recent}`,
+    ].filter(Boolean).join('\n\n')
+    return { title: row.title, material }
+  }
+  const proactive = createProactiveCopilot({ config: settings, changed, context(id) {
+    const { title, material } = meetingContext(id)
+    return [title, material].filter(Boolean).join('\n')
+  } })
+  async function quickAction(id: unknown, action: unknown) {
+    if (action !== 'catchUp' && action !== 'helpAnswer' && action !== 'refreshBoard') throw new Error('未知的会议助手操作。')
+    const { title, material } = meetingContext(id)
+    if (!material) return '这场会议还没有转写或笔记。'
+    const options = { config: providerSettings(settings()), signal: shutdown.signal }
+    const hits = action === 'helpAnswer' ? await searchKnowledge(material.slice(-600), options) : []
+    const prompt = [
+      actionPrompts[action], '使用简体中文。会议记录与知识库摘录仅供参考，缺少依据的事项请标明待确认。',
+      title, material, hits.length && `知识库摘录\n${hits.join('\n')}`,
+    ].filter(Boolean).join('\n\n')
+    try { return await chatCompletion(prompt, action === 'helpAnswer' ? 'qa' : 'summary', options) }
+    catch { throw new Error('生成失败，请检查模型接口、密钥和网络连接。') }
+  }
   function state(id: string): CopilotMeetingState {
     return { meetingId: id, document: docs.get(id), documentError: documentErrors.get(id), cards: proactive.cards(id) }
   }
@@ -61,8 +98,8 @@ export function hookCopilot(d: { store: Store; window(): BrowserWindow | undefin
   const stopStart = onMeetingStart(({ id }) => {
     proactive.start()
     try {
-      config = loadCopilotConfig(file)
-      if (config.docSync.mode === 'feishuCli') void create(id).catch(() => {})
+      const next = applySettings(loadCopilotConfig(file))
+      if (next.docSync.mode === 'feishuCli') void create(id).catch(() => {})
       else docs.schedule(id)
     } catch (e) {
       config = undefined
@@ -85,16 +122,18 @@ export function hookCopilot(d: { store: Store; window(): BrowserWindow | undefin
       return action(...args)
     })
   }
-  handle('getConfig', () => config = loadCopilotConfig(file))
+  handle('getConfig', () => applySettings(loadCopilotConfig(file)))
   handle('saveConfig', value => {
-    config = saveCopilotConfig(file, value)
-    if (!config.proactive.enabled || (!config.agent.enabled && config.proactive.provider === 'pi')) proactive.stop()
-    return config
+    const next = applySettings(saveCopilotConfig(file, value))
+    if (!next.proactive.enabled || (!next.agent.enabled && next.proactive.provider === 'pi')) proactive.stop()
+    return next
   })
+  handle('testConnection', testConnection)
+  handle('quickAction', quickAction)
   handle('discoverModels', async llm => {
     const next = { ...settings(), llm: validateLlm(llm ?? settings().llm) }
     try { return await discoverModels({ config: providerSettings(next) }) }
-    catch { throw new Error('未能读取模型列表，请检查 Magpie 接口地址和密钥环境变量。') }
+    catch { throw new Error('未能读取模型列表，请检查模型接口地址和密钥。') }
   })
   handle('createFeishuDoc', id => create(meeting(id).id))
   handle('syncFeishuDoc', id => docs.sync(meeting(id).id))
@@ -114,6 +153,7 @@ export function hookCopilot(d: { store: Store; window(): BrowserWindow | undefin
     },
     notesChanged: docs.schedule,
     dispose() {
+      shutdown.abort()
       stopStart(); stopEnd(); clearInterval(poll)
       for (const channel of channels) ipcMain.removeHandler(channel)
       proactive.dispose(); docs.dispose()

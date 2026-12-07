@@ -115,7 +115,7 @@ function Settings({ config, onSaved }: { config: CopilotConfig; onSaved: (config
   const [models, setModels] = useState<string[]>([])
   const [busy, setBusy] = useState<'save' | 'discover'>()
   const [status, setStatus] = useState('')
-  function change<K extends keyof CopilotConfig>(key: K, values: Partial<CopilotConfig[K]>) {
+  function change<K extends 'llm' | 'docSync' | 'knowledge' | 'agent' | 'proactive'>(key: K, values: Partial<CopilotConfig[K]>) {
     setDraft(c => ({ ...c, [key]: { ...c[key], ...values } })); setStatus('')
   }
   async function discover() {

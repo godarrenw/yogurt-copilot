@@ -3,12 +3,8 @@ import { randomUUID } from 'node:crypto'
 import { delimiter, dirname, isAbsolute } from 'node:path'
 import type { CopilotConfig, ProactiveCard } from '../shared/copilot'
 import { expandHome } from './glossary'
-import { chatCompletion, searchKnowledge, type ProviderConfig } from './openaiProvider'
+import { chatCompletion, providerSettings, searchKnowledge } from './openaiProvider'
 import type { Segment } from './store'
-
-export function providerSettings(c: CopilotConfig): ProviderConfig {
-  return { ...c.llm, glossaryPath: '~/.config/meeting-copilot/lexicon.json', knowledgeEnabled: c.knowledge.enabled, knowledgeURL: c.knowledge.endpointURL }
-}
 
 const smallTalk = new Set([
   '明白了吗', '清楚了吗', '还有问题吗', '可以开始了吗', '声音正常吗',

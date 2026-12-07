@@ -35,7 +35,7 @@ export function withGeminiTranscription(config: ProviderConfig, local: Transcrib
 }): Transcribe {
   return async (chunk, options) => {
     o.signal?.throwIfAborted()
-    if (options?.partial) return local ? local(chunk, options) : []
+    if (options?.partial) return []
     let text: string
     try {
       text = await transcribeWavWithGemini(wavBytes(chunk.samples), {
@@ -44,11 +44,15 @@ export function withGeminiTranscription(config: ProviderConfig, local: Transcrib
       })
     } catch (error) {
       o.signal?.throwIfAborted()
+      console.warn('Meeting Copilot transcription failed:', error)
       if (!local) throw error
-      console.warn('Meeting Copilot transcription failed. Trying the local speech model.')
-      const lines = await local(chunk, options)
-      const glossary = loadGlossary(config.glossaryPath)
-      return lines.map(line => ({ ...line, text: glossary.applyCorrections(line.text) }))
+      try {
+        const lines = await local(chunk, options)
+        const glossary = loadGlossary(config.glossaryPath)
+        return lines.map(line => ({ ...line, text: glossary.applyCorrections(line.text) }))
+      } catch {
+        return []
+      }
     }
     o.signal?.throwIfAborted()
     return text ? [{ track: chunk.track, text, startMs: Math.round(chunk.startMs), endMs: Math.round(chunk.startMs + chunk.samples.length / 16) }] : []
