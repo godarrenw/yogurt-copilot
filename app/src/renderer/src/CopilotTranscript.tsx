@@ -12,8 +12,9 @@ type Line = Omit<Segment, 'id'>
 const lineKey = (line: Line) => `${line.track}:${line.startMs}`
 function speaker(line: Line) {
   if (line.speaker === AUDIO_SPEAKER) return '导入音频'
-  const name = line.track === 'me' ? micVoice(line) || '我' : line.speaker || '对方'
-  return name.replace(/^Speaker (\d+)$/i, '发言人 $1')
+  const raw = line.track === 'me' ? micVoice(line) || '我' : line.speaker || '对方'
+  const normalized = ['Them', 'Other', '别的', '其他'].includes(raw) ? '对方' : raw === 'Me' ? '我' : raw
+  return normalized.replace(/^Speaker (\d+)$/i, '发言人 $1')
 }
 
 function Scratchpad({ id }: { id: string }) {

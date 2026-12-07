@@ -177,7 +177,7 @@ export async function transcribeWavWithGemini(wavBuffer: Buffer, {
     ...(meetingHint ? [`Meeting context for spelling: ${meetingHint}`] : []),
     ...(glossary.hotwords.length ? [`Use these spellings when heard: ${glossary.hotwords.slice(0, 60).join(', ')}`] : []),
   ].join('\n')
-  const text = await completion(config, { model: config.asrModel, temperature: 0, messages: [{ role: 'user', content: [
+  const text = await completion(config, { model: config.asrModel, reasoning_effort: 'none', temperature: 0, messages: [{ role: 'user', content: [
     { type: 'text', text: instruction }, { type: 'input_audio', input_audio: { format: 'wav', data: wavBuffer.toString('base64') } },
   ] }] }, signal, 30_000)
   return glossary.applyCorrections(text)
