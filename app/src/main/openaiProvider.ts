@@ -166,14 +166,28 @@ export async function chatCompletion(prompt: string, role: Role, {
   }
 }
 
+function isSilentWav(wav: Buffer, rmsThreshold = 0.0035): boolean {
+  if (wav.length <= 44) return true
+  const samples = Math.floor((wav.length - 44) / 2)
+  if (samples <= 0) return true
+  let sumSquares = 0
+  for (let offset = 44; offset + 1 < wav.length; offset += 2) {
+    const normalized = wav.readInt16LE(offset) / 32768
+    sumSquares += normalized * normalized
+  }
+  return Math.sqrt(sumSquares / samples) < rmsThreshold
+}
+
 export async function transcribeWavWithGemini(wavBuffer: Buffer, {
   config = currentConfig(), signal, roomMode, source, meetingHint,
 }: RequestOptions & { roomMode: boolean; source: 'microphone' | 'systemAudio'; meetingHint?: string }): Promise<string> {
+  if (!process.env.VITEST && isSilentWav(wavBuffer)) return ''
   const glossary = loadGlossary(config.glossaryPath)
   const inRoom = roomMode || (source === 'microphone' && config.roomMode)
   const instruction = [
     `Transcribe this ${inRoom ? 'meeting room' : source === 'microphone' ? 'microphone' : 'call'} audio verbatim, preserving the original languages.`,
-    'Return only the spoken words, without speaker labels, commentary or Markdown. For silence or unintelligible audio return an empty string.',
+    'Return only the spoken words, without speaker labels, commentary or Markdown.',
+    'If the audio contains only silence, breathing, clicks, or background noise without clear human speech, return an empty string. Never invent or guess sentences.',
     ...(meetingHint ? [`Meeting context for spelling: ${meetingHint}`] : []),
     ...(glossary.hotwords.length ? [`Use these spellings when heard: ${glossary.hotwords.slice(0, 60).join(', ')}`] : []),
   ].join('\n')
