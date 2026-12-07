@@ -18,7 +18,9 @@ Yogurt records your microphone and call audio, then transcribes and summarizes o
 
 ## Why
 
-Our conversations should be our own business. Good notes shouldn't need third-party servers or an account. That's why we built Yogurt to record, transcribe and summarize on your computer. It goes online only to download models and check for updates.
+Our conversations should be our own business. Good notes shouldn't need third-party servers or an account. That's why we built Yogurt to record, transcribe and summarize on your computer. By default, transcription, summaries and meeting Q&A run locally.
+
+If Yogurt finds `~/.config/meeting-copilot/config.json` at startup, it sends completed audio chunks and meeting prompts to the OpenAI-compatible endpoint in `llm.baseURL` (Magpie defaults to `http://127.0.0.1:3425/v1`). The endpoint may forward requests to its model provider. Yogurt reads the API key from the environment variable named by `llm.apiKeyEnv`. If `knowledge.enabled` is true, Yogurt also sends each question to `knowledge.endpointURL` and includes matching excerpts in the model prompt. Installed local models handle requests when the configured models fail.
 
 ## Meet Yogurt
 

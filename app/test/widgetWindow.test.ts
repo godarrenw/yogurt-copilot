@@ -39,6 +39,7 @@ vi.mock('electron', () => ({
     getBounds() { return { ...this.bounds } }
     setBounds(bounds: any) { this.bounds = bounds }
     setAlwaysOnTop = vi.fn()
+    setContentProtection = vi.fn()
     setVisibleOnAllWorkspaces = vi.fn()
     setIgnoreMouseEvents = vi.fn()
     isDestroyed() { return this.dead }

@@ -1,6 +1,8 @@
 import type { Segment } from '../store'
 import type { Track } from '../capture'
 import type { Chunk } from './chunker'
+import { loadGlossary } from '../glossary'
+import { transcribeWavWithGemini, type ProviderConfig } from '../openaiProvider'
 import { languageName } from './appleSpeech'
 import { tokens } from './echo'
 import { joinSaid, unspaced } from '../../shared/said'
@@ -25,6 +27,32 @@ export function wavBytes(samples: Float32Array): Buffer {
   b.write('data', 36, 'ascii'); b.writeUInt32LE(n, 40)
   for (let i = 0; i < samples.length; i++) b.writeInt16LE(Math.round(Math.max(-1, Math.min(1, samples[i])) * (samples[i] < 0 ? 32768 : 32767)), 44 + i * 2)
   return b
+}
+
+/** Only completed chunks go to the endpoint. The existing quick reader can still show live partials. */
+export function withGeminiTranscription(config: ProviderConfig, local: Transcribe | undefined, o: {
+  roomMode: () => boolean; prompt?: () => string; signal?: AbortSignal
+}): Transcribe {
+  return async (chunk, options) => {
+    o.signal?.throwIfAborted()
+    if (options?.partial) return local ? local(chunk, options) : []
+    let text: string
+    try {
+      text = await transcribeWavWithGemini(wavBytes(chunk.samples), {
+        config, signal: o.signal, source: chunk.track === 'me' ? 'microphone' : 'systemAudio',
+        roomMode: chunk.track === 'me' && o.roomMode(), meetingHint: o.prompt?.(),
+      })
+    } catch (error) {
+      o.signal?.throwIfAborted()
+      if (!local) throw error
+      console.warn('Meeting Copilot transcription failed. Trying the local speech model.')
+      const lines = await local(chunk, options)
+      const glossary = loadGlossary(config.glossaryPath)
+      return lines.map(line => ({ ...line, text: glossary.applyCorrections(line.text) }))
+    }
+    o.signal?.throwIfAborted()
+    return text ? [{ track: chunk.track, text, startMs: Math.round(chunk.startMs), endMs: Math.round(chunk.startMs + chunk.samples.length / 16) }] : []
+  }
 }
 
 /** Empty, or the same few words over and over: whisper lost its way, usually because the language was wrong */

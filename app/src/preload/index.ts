@@ -1,3 +1,4 @@
+import type { CopilotMeetingState } from '../shared/copilot'
 import type { PreCallState } from '../shared/preCall'
 import type { MeterPacket } from '../shared/speechWave'
 import type { VoiceModelState } from '../shared/beta'
@@ -9,6 +10,21 @@ import { phoneCompanionOn, type CompanionStatus } from '../shared/companion'
 import type { AutoExportState, ChatView, ConversationSummary, ConversationView, NoteView, PromptAction, PromptView, SetupState, UpdateStatus, WidgetView, YogurtApi } from '../shared/types'
 
 const api: YogurtApi = {
+  copilot: {
+    createFeishuDoc: id => ipcRenderer.invoke('copilot:createFeishuDoc', id),
+    syncFeishuDoc: id => ipcRenderer.invoke('copilot:syncFeishuDoc', id),
+    discoverModels: llm => ipcRenderer.invoke('copilot:discoverModels', llm),
+    getConfig: () => ipcRenderer.invoke('copilot:getConfig'),
+    saveConfig: config => ipcRenderer.invoke('copilot:saveConfig', config),
+    askPi: (id, question) => ipcRenderer.invoke('copilot:askPi', id, question),
+    dismissProactive: (id, card) => ipcRenderer.invoke('copilot:dismissProactive', id, card),
+    getState: id => ipcRenderer.invoke('copilot:getState', id),
+    onState: cb => {
+      const listener = (_event: unknown, state: CopilotMeetingState) => cb(state)
+      ipcRenderer.on('copilot:state', listener)
+      return () => { ipcRenderer.removeListener('copilot:state', listener) }
+    },
+  },
   reportRendererError: report => ipcRenderer.send('renderer:error', report),
   platform: process.platform,
   os: platformOf(process.platform, process.env),

@@ -1,6 +1,7 @@
 import { CONTEXT, MIN_CONTEXT, type EngineMessage } from '../../shared/engine-protocol'
 import { GraphicsFullError, GraphicsGaveUpError, type Engine } from '../engine'
 import type { Llm } from './enhance'
+import { chatCompletion, type ProviderConfig } from '../openaiProvider'
 import { readInSteps } from './readAhead'
 
 /**
@@ -105,3 +106,35 @@ export function createNotesModel(o: { engine: Engine; modelPath: () => string | 
   }
 }
 export type NotesModel = ReturnType<typeof createNotesModel>
+
+/** Keep the local model lazy. A failed provider request falls back before any of its answer reaches the UI. */
+export function modelForRole(local: Pick<NotesModel, 'llm' | 'needsLoad'>, config: ProviderConfig | undefined, role: 'summary' | 'qa'): Pick<NotesModel, 'llm' | 'needsLoad'> {
+  if (!config) return local
+  return {
+    needsLoad: () => false,
+    async llm(signal) {
+      let fallback: Llm | undefined
+      return {
+        // Budget conservatively for the smallest local fallback, without loading a tokenizer for HTTP requests.
+        contextSize: MIN_CONTEXT,
+        count: async texts => texts.map(text => Math.ceil(Buffer.byteLength(text) / 2)),
+        chat: async (prompt, onToken, options) => {
+          signal?.throwIfAborted()
+          if (fallback) return fallback.chat(prompt, onToken, options)
+          let answer: string
+          try {
+            answer = await chatCompletion(prompt, role, { config, signal, ...options })
+          } catch {
+            signal?.throwIfAborted()
+            console.warn(`Meeting Copilot ${role} request failed. Trying the local notes model.`)
+            fallback = await local.llm(signal)
+            return fallback.chat(prompt, onToken, options)
+          }
+          signal?.throwIfAborted()
+          onToken(answer)
+          return answer
+        },
+      }
+    },
+  }
+}

@@ -10,7 +10,7 @@ import { speakerName } from '../speakerName'
 /** one element of the tree as the helper copies it: role, subrole, description, title, value, identifier, DOM classes, size */
 export type AxNode = { r: string; s?: string; d?: string; t?: string; v?: string; i?: string; c?: string[]; w?: number; h?: number; k?: AxNode[] }
 export type AxWindow = { title?: string; id?: string; tree: AxNode; minimized?: boolean }
-export type CallKind = 'zoom' | 'teams' | 'meet' | 'webex'
+export type CallKind = 'zoom' | 'teams' | 'meet' | 'webex' | 'feishu' | 'tencent'
 /** byMute: `speaking` is only the one other person not muted (Teams meetings mark nobody), not a mark of the app */
 export type CallReading = { speaking: string[]; participants: string[]; me: string | null; byMute?: boolean }
 
@@ -526,8 +526,36 @@ function readWebex(windows: AxWindow[]): CallReading {
   return { speaking: uniq(speaking), participants: uniq(participants), me }
 }
 
+// Feishu/Lark and Tencent can expose speaker status on a tile or participant row.
+// A plain name, window title or chat message gives no evidence of who is speaking.
+const SPEAKER_TILE = new Set(['AXGroup', 'AXTabGroup', 'AXRow', 'AXCell'])
+function readSpeakerLabels(windows: AxWindow[]): CallReading {
+  const speaking: string[] = []
+  let me: string | null = null
+  for (const w of windows) {
+    walk(w.tree, n => {
+      if (!SPEAKER_TILE.has(n.r)) return
+      for (const text of [n.d, n.t]) {
+        if (!text) continue
+        const label = text.normalize('NFKC').trim()
+        const match = /^(?:正在发言|当前发言人|active speaker|speaking)\s*:\s*(.+)$/i.exec(label)
+          ?? /^(.+?)(?:,\s*(?:正在发言|speaking)|\s+is speaking)$/i.exec(label)
+        if (!match) continue
+        const self = /\s*\((?:我|自己|me|you)\)$/i
+        const name = speakerName(match[1].replace(self, ''))
+        if (!name) continue
+        if (self.test(match[1]) || /^(?:我|自己|me|you)$/i.test(name)) me = name
+        speaking.push(name)
+      }
+    })
+  }
+  const names = uniq(speaking)
+  return { speaking: names, participants: names, me }
+}
+
 /** What the call app shows right now */
 export function readCall(kind: CallKind, windows: AxWindow[], o: { talkingClasses?: string[]; /** the person's own names (Settings, the computer's): they tell my own Teams tile in any language */ myNames?: string[] } = {}): CallReading {
+  if (kind === 'feishu' || kind === 'tencent') return readSpeakerLabels(windows)
   return kind === 'zoom' ? readZoom(windows) : kind === 'meet' ? readMeet(windows, o) : kind === 'webex' ? readWebex(windows) : readTeams(windows, o.myNames)
 }
 

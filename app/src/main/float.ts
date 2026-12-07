@@ -1,10 +1,13 @@
-type Floating = { setAlwaysOnTop(on: boolean, level: 'floating'): void; setVisibleOnAllWorkspaces(on: boolean, o: { visibleOnFullScreen: boolean; skipTransformProcessType: boolean }): void }
+import type { BrowserWindow } from 'electron'
+
+type Floating = Pick<BrowserWindow, 'setAlwaysOnTop' | 'setVisibleOnAllWorkspaces' | 'setContentProtection'>
 
 /**
  * Keeps a small window (the widget, the "Take notes?" card) above other apps, full-screen calls included.
  * skipTransformProcessType: otherwise Electron turns the whole app into a menu-bar-only one and the Dock icon goes.
  */
-export function floatOverFullScreen(w: Floating): void {
+export function floatOverFullScreen(w: Floating, platform: NodeJS.Platform = process.platform): void {
+  if (platform === 'darwin' || platform === 'win32') w.setContentProtection(true)
   w.setAlwaysOnTop(true, 'floating')
   w.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true })
 }
